@@ -198,10 +198,6 @@
   .notice:empty{display:none}
   .topline{display:flex;align-items:center;gap:10px}
   .topline .hint{flex:1}
-  .progress{display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--tint);border:1px solid var(--tint-line);color:var(--mexc-ink);font-size:14px;font-weight:600;line-height:1.45}
-  .progress[hidden]{display:none}
-  .progress svg{width:18px;height:18px;flex:none;animation:spin .9s linear infinite}
-  .progress span{font-weight:400}
   .prow .ra{display:flex;gap:6px;align-self:center;flex:none}
   .prow .ra .btn{min-height:36px;font-size:13.5px;padding:0 12px}
   .prow h3 a{text-decoration:none}
@@ -368,28 +364,6 @@
           <button class="btn primary" id="addBtn" type="submit" data-testid="add-page">Thêm</button>
         </form>
         <p class="msg" id="addMsg" role="status"></p>
-      </section>
-
-      <!-- Tìm page bằng AI: tạm ẩn (anh chọn 25/12/2026, làm lại sau). Hàm admin vẫn giữ lệnh search. -->
-      <section class="sec" aria-labelledby="aiTitle" hidden>
-        <h3 id="aiTitle">Tìm thêm page bằng AI</h3>
-        <p class="hint">AI tìm page Facebook theo mô tả, rồi bạn chọn page nào cần thêm. Tìm lại cùng mô tả thì AI đưa lại các page cũ, còn page bạn đã bấm "Bỏ qua" sẽ được thay bằng page khác. Mỗi lần tìm tốn dưới 0,05 USD Apify, mất 2 đến 5 phút.</p>
-        <form id="aiForm">
-          <label class="sr" for="aiPrompt">Mô tả page cần tìm</label>
-          <textarea class="txt" id="aiPrompt" maxlength="300" required data-testid="ai-prompt" style="margin-top:10px">Page tin tức crypto tiếng Việt, hay đăng tin về Bitcoin</textarea>
-          <div class="frow">
-            <label class="sr" for="aiMax">Số page cần tìm</label>
-            <select class="sel" id="aiMax" data-testid="ai-max"><option value="5">Tìm 5 page</option><option value="10" selected>Tìm 10 page</option><option value="20">Tìm 20 page</option></select>
-            <button class="btn primary" id="aiBtn" type="submit" data-testid="ai-search">Tìm page</button>
-          </div>
-        </form>
-        <p class="msg" id="aiMsg" role="status"></p>
-        <div class="progress" id="aiProg" role="status" hidden>
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2.5a7.5 7.5 0 1 1-7.5 7.5"/></svg>
-          <p id="aiProgText"></p>
-        </div>
-        <p class="hint" id="aiLast" style="margin-top:10px"></p>
-        <div class="sublist" id="candList" data-empty=""></div>
       </section>
 
       <section class="sec" aria-labelledby="onTitle">
@@ -793,9 +767,9 @@
   $('scrim').addEventListener('click', () => { if (Date.now() - openedAt > 400) closeDrawer(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
-  // ---------- Cài đặt: bản demo mở cho mọi người, không cần mã. Máy chủ giới hạn 40 page và 5 lần tìm AI mỗi 24 giờ. ----------
+  // ---------- Cài đặt: bản demo mở cho mọi người, không cần mã. Máy chủ giới hạn 40 page đang theo dõi. Radar không tìm page: thêm bằng link. ----------
   const ADMIN = `${SB}/functions/v1/admin`;
-  const adm = { data: null, pollT: 0, tickT: 0 };
+  const adm = { data: null };
 
   async function admin(action, extra = {}) {
     let res;
@@ -822,13 +796,12 @@
 
 
   const nextScan = () => { const n = new Date(); n.setMinutes(0, 0, 0); n.setHours(n.getHours() + 1); return hm(n); };
-  const dur = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} giây` : `${Math.floor(s / 60)} phút ${s % 60} giây`; };
 
   function show(d) {
     adm.data = d;
     const on = d.pages.filter(p => p.active), off = d.pages.filter(p => !p.active);
     $('admTop').innerHTML = `Chủ đề: <b>Bitcoin (BTC)</b>. Đang theo dõi <b>${on.length}</b> trên tối đa ${d.limits.maxActive} page. Thay đổi có hiệu lực từ lần quét lúc <b>${nextScan()}</b>.`;
-    // Chỉ APIFY_TOKEN là bắt buộc (actor quét và lọc bài). OPENAI_API_KEY chỉ để dịch lý do chọn page sang tiếng Việt.
+    // Chỉ APIFY_TOKEN là bắt buộc (sync-news bật actor quét và lọc bài).
     $('admNotice').textContent = !d.ready.apify
       ? 'Supabase chưa có APIFY_TOKEN (Edge Functions, Secrets), nên Radar chưa tự quét được.'
       : '';
@@ -848,36 +821,6 @@
     $('offSec').hidden = !off.length;
     $('offTitle').textContent = `Đã ngừng theo dõi (${off.length})`;
     $('offList').innerHTML = off.map(p => row(p, `<button class="btn" type="button" data-act="restore" data-url="${esc(p.page_url)}" data-testid="restore-page">Theo dõi lại</button>`)).join('');
-
-    // Tìm page bằng AI
-    const run = d.jobs.find(j => j.status === 'started');
-    const last = d.jobs.find(j => j.status !== 'started');
-    $('aiBtn').disabled = !!run || !d.ready.apify || d.limits.searchesLeft <= 0;
-    $('aiBtn').textContent = run ? 'Đang tìm…' : 'Tìm page';
-    $('aiMsg').className = 'msg';
-    $('aiMsg').textContent = !d.ready.apify ? 'Cần APIFY_TOKEN trong Supabase để tìm page.' : d.limits.searchesLeft <= 0 ? 'Đã dùng hết lượt tìm trong 24 giờ. Mai tìm tiếp.' : `Còn ${d.limits.searchesLeft} lần tìm trong 24 giờ.`;
-    clearInterval(adm.tickT); clearTimeout(adm.pollT);
-    $('aiProg').hidden = !run;
-    if (run) {
-      const t0 = Date.parse(run.started_at);
-      const tick = () => { $('aiProgText').innerHTML = `Đang tìm ${run.max_pages} page: ${esc(run.prompt)}<br><span>Đã chạy ${dur(Date.now() - t0)}. Thường mất 2 đến 5 phút. Có thể đóng khung này, kết quả vẫn được giữ.</span>`; };
-      tick(); adm.tickT = setInterval(tick, 1000);
-      adm.pollT = setTimeout(() => admin('list').then(show).catch(() => { adm.pollT = setTimeout(loadAdmin, 15000); }), 10000);
-    }
-    if (last) {
-      const at = new Date(last.done_at || last.started_at);
-      $('aiLast').textContent = last.status === 'done'
-        ? `Lần tìm lúc ${hm(at)} ${dm(at)}: AI tìm được ${last.found ?? 0} page, ${last.new_found ?? 0} page chưa có trong danh sách.`
-        : `Lần tìm lúc ${hm(at)} ${dm(at)} không xong: ${last.error || 'lỗi không rõ'}. Bấm "Tìm page" để thử lại.`;
-    } else $('aiLast').textContent = '';
-    $('candList').innerHTML = d.candidates.map(c => {
-      const meta = [c.category_vi || c.category, fol(c.followers), c.latest_post_at ? `bài mới nhất ${ago(new Date(c.latest_post_at))}` : ''].filter(Boolean).join(', ');
-      return `<div class="prow">${avatar(c.page_name)}
-        <div class="nm"><h3><a href="${esc(c.page_url)}" target="_blank" rel="noopener">${esc(c.page_name || slugOf(c.page_url))}</a></h3>
-        ${meta ? `<p>${esc(meta)}</p>` : ''}${c.why_vi || c.why_it_fits ? `<p>${esc(c.why_vi || c.why_it_fits)}</p>` : ''}</div>
-        <div class="ra"><button class="btn primary" type="button" data-act="accept" data-job="${c.job_id}" data-url="${esc(c.page_url)}" data-testid="accept-page">Thêm</button>
-        <button class="btn" type="button" data-act="dismiss" data-job="${c.job_id}" data-url="${esc(c.page_url)}" data-testid="dismiss-page">Bỏ qua</button></div></div>`;
-    }).join('');
   }
 
   // Sau mỗi thay đổi: tải lại tin và danh sách page công khai (tin của page đã ngừng bị ẩn).
@@ -892,7 +835,7 @@
     b.closest('.ra').querySelectorAll('button').forEach(x => { x.disabled = true; });
     b.textContent = 'Đang lưu…';
     try {
-      const d = await admin(act, { page_url: b.dataset.url, job_id: b.dataset.job ? Number(b.dataset.job) : undefined });
+      const d = await admin(act, { page_url: b.dataset.url });
       show(d); toast(d.message || 'Đã lưu');
       reloadPublic();
     } catch (err) {
@@ -913,18 +856,6 @@
       reloadPublic();
     } catch (err) { $('addMsg').className = 'msg err'; $('addMsg').textContent = err.message; }
     finally { b.disabled = false; b.textContent = 'Thêm'; }
-  });
-
-  $('aiForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const b = $('aiBtn'); b.disabled = true; b.textContent = 'Đang bật…';
-    try {
-      const d = await admin('search', { prompt: $('aiPrompt').value.trim(), max: Number($('aiMax').value) });
-      show(d); toast(d.message);
-    } catch (err) {
-      $('aiMsg').className = 'msg err'; $('aiMsg').textContent = err.message;
-      b.disabled = false; b.textContent = 'Tìm page';
-    }
   });
 
   if (location.hash === '#cai-dat') setTimeout(openSettings, 0);

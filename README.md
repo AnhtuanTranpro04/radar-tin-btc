@@ -30,7 +30,7 @@ Mở http://localhost:8000. Trang hiện tin thật.
 
 - Nút "Thêm" và "Ngừng theo dõi" gọi máy chủ thật. Bấm là đổi danh sách page của web thật.
 - Khi sửa giao diện phần này, đừng bấm 2 nút đó. Muốn thử thì báo chủ dự án trước.
-- Phần "Tìm thêm page bằng AI" đang ẩn (thuộc tính `hidden`), chưa dùng.
+- Radar không tìm page. Muốn thêm page thì dán link vào ô "Thêm" (ví dụ link lấy từ actor tìm page riêng trên Apify).
 
 ## Gửi bản sửa
 
