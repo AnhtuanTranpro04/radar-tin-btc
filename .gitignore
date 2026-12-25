@@ -1,0 +1,7 @@
+# Chỉ đưa lên repo giao diện Radar và máy chủ supabase-news.
+/*
+!/.gitignore
+!/README.md
+!/radar/
+!/supabase-news/
+.DS_Store
