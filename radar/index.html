@@ -867,7 +867,9 @@
     if (last) {
       const at = new Date(last.done_at || last.started_at);
       $('aiLast').textContent = last.status === 'done'
-        ? `Lần tìm lúc ${hm(at)} ${dm(at)}: AI tìm được ${last.found ?? 0} page, ${last.new_found ?? 0} page chưa có trong danh sách.`
+        ? (last.new_found
+          ? `Lần tìm lúc ${hm(at)} ${dm(at)}: AI tìm được ${last.found ?? 0} page, ${last.new_found} page chưa có trong danh sách.`
+          : `Lần tìm lúc ${hm(at)} ${dm(at)}: không có page mới hợp mô tả (page đang theo dõi không tính). Thử mô tả rộng hơn, bớt điều kiện, hoặc chọn 10 hay 20 page.`)
         : `Lần tìm lúc ${hm(at)} ${dm(at)} không xong: ${last.error || 'lỗi không rõ'}. Bấm "Tìm page" để thử lại.`;
     } else $('aiLast').textContent = '';
     $('candList').innerHTML = d.candidates.map(c => {
