@@ -874,7 +874,7 @@
     } else $('aiLast').textContent = '';
     $('candList').innerHTML = d.candidates.map(c => {
       const meta = [c.category_vi || c.category, fol(c.followers), c.latest_post_at ? `bài mới nhất ${ago(new Date(c.latest_post_at))}` : ''].filter(Boolean).join(', ');
-      return `<div class="prow">${avatar(c.page_name)}
+      return `<div class="prow">${avatar(c.page_name, c.logo_url)}
         <div class="nm"><h3><a href="${esc(c.page_url)}" target="_blank" rel="noopener">${esc(c.page_name || slugOf(c.page_url))}</a></h3>
         ${meta ? `<p>${esc(meta)}</p>` : ''}${c.why_vi || c.why_it_fits ? `<p>${esc(c.why_vi || c.why_it_fits)}</p>` : ''}</div>
         <div class="ra"><button class="btn primary" type="button" data-act="accept" data-job="${c.job_id}" data-url="${esc(c.page_url)}" data-testid="accept-page">Thêm</button>

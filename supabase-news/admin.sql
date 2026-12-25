@@ -79,6 +79,8 @@ create table if not exists public.page_candidates (
   status         text not null default 'new',
   primary key (job_id, page_url)
 );
+-- Logo của page đề xuất (25/12/2026): hàm admin lưu ảnh vào Storage news-img/logo/ ngay khi có thẻ.
+alter table public.page_candidates add column if not exists logo_url text;
 
 alter table public.page_search_jobs enable row level security;
 alter table public.page_candidates  enable row level security;

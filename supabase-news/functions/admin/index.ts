@@ -7,9 +7,12 @@
 //   remove  {page_url}        ngừng theo dõi (không xóa hẳn, tin cũ bị ẩn)
 //   restore {page_url}        theo dõi lại
 //   add     {url}             thêm page bằng link
-//   search  {prompt, max}     tìm page: chạy Facebook Page Search Scraper, pagesToSkip = mọi page trong danh sách + page đã bấm "Bỏ qua"
+//   search  {prompt, max}     tìm page: chạy Facebook Page Search Scraper, pagesToSkip = mọi page trong danh sách + mọi page
+//                             AI đã đề xuất (đang chờ, đã thêm, đã bấm "Bỏ qua"), nên lần tìm sau không ra lại page cũ
 //   accept  {job_id, page_url}   thêm page AI đề xuất
 //   dismiss {job_id, page_url}   bỏ qua page AI đề xuất
+// Logo: lấy ngay khi có thẻ đề xuất, khi thêm page và khi theo dõi lại (cùng cách hàm page-info, lưu vào Storage news-img/logo/).
+// Số người theo dõi, giới thiệu, thành phố vẫn do hàm page-info điền lúc phút 30.
 // Secrets: APIFY_TOKEN (cho search), OPENAI_API_KEY (dịch lý do sang tiếng Việt, không có thì để tiếng Anh).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -73,6 +76,52 @@ function categoryVi(category: string | null): string | null {
   if (!category) return null;
   const parts = category.split(/\s*·\s*/).map((c) => CATEGORY_VI[c.trim().toLowerCase()] || c.trim());
   return [...new Set(parts.filter(Boolean))].join(", ") || null;
+}
+
+const BUCKET = "news-img";
+
+// Tên trong link page (hoặc id số), cùng luật với hàm page-info.
+function slugOf(url: string): string {
+  const id = url.match(/[?&]id=(\d{5,})/) || url.match(/\/(\d{5,})\/?$/);
+  if (id) return id[1];
+  return url.replace(/^(https?:\/\/)?([a-z]+\.)?facebook\.com\//i, "").split(/[?#/]/)[0];
+}
+
+// Logo page: ảnh đại diện công khai graph.facebook.com/<tên>/picture, lưu một bản vào Storage vì link ảnh Facebook hết hạn
+// sau vài ngày. Hình người mặc định (page không có ảnh, hoặc chỉ có id số) thì bỏ. Lỗi thì trả null; page-info thử lại phút 30.
+// deno-lint-ignore no-explicit-any
+async function saveLogo(db: any, pageUrl: string): Promise<string | null> {
+  const slug = slugOf(pageUrl);
+  if (!slug || slug === "profile.php") return null;
+  try {
+    const info = await fetch(`https://graph.facebook.com/${encodeURIComponent(slug)}/picture?width=320&height=320&redirect=0`, { signal: AbortSignal.timeout(8_000) })
+      .then((r) => (r.ok ? r.json() : null));
+    const src = info?.data?.url;
+    if (!src || info.data.is_silhouette) return null;
+    const pic = await fetch(src, { signal: AbortSignal.timeout(8_000) });
+    const type = (pic.headers.get("content-type") || "").split(";")[0];
+    if (!pic.ok || !/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) return null;
+    const bytes = new Uint8Array(await pic.arrayBuffer());
+    if (bytes.length > 2_000_000) return null;
+    const path = `logo/${slug.toLowerCase()}.${type === "image/png" ? "png" : "jpg"}`;
+    const up = await db.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: true, cacheControl: "86400" });
+    return up.error ? null : `${db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+  } catch {
+    return null;
+  }
+}
+
+// Chạy fn cho từng phần tử, tối đa `limit` việc cùng lúc (Facebook chặn khi máy chủ hỏi dồn dập).
+async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
 }
 
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -173,7 +222,7 @@ Deno.serve(async (req) => {
   const A = { Authorization: `Bearer ${apifyToken}` };
 
   async function allPages() {
-    const { data, error } = await db.from("watch_pages").select("page_url, page_name, category, category_vi, followers, why_it_fits, why_vi, active, source, added_at, removed_at").order("added_at");
+    const { data, error } = await db.from("watch_pages").select("page_url, page_name, category, category_vi, followers, why_it_fits, why_vi, logo_url, active, source, added_at, removed_at").order("added_at");
     if (error) throw new Fail("db", `Lỗi đọc danh sách page: ${error.message}`, 500);
     return data ?? [];
   }
@@ -205,10 +254,11 @@ Deno.serve(async (req) => {
         continue;
       }
       const cands = rows.map(toCandidate).filter((c): c is Candidate => Boolean(c));
-      // Bỏ page đã có trong danh sách (kể cả đã ngừng) và page đã bấm "Bỏ qua" trước đây.
+      // Bỏ page đã có trong danh sách (kể cả đã ngừng) và page AI đã đề xuất ở lần tìm trước (đang chờ, đã thêm, đã bỏ qua).
+      // Dòng của chính lần tìm này không tính: hai lần gọi list cùng lúc vẫn ra cùng kết quả.
       const pages = await allPages();
-      const { data: dismissed } = await db.from("page_candidates").select("page_url").eq("status", "dismissed");
-      const known = new Set([...pages.map((p) => pageKey(p.page_url)), ...(dismissed ?? []).map((d) => pageKey(d.page_url))]);
+      const { data: older } = await db.from("page_candidates").select("job_id, page_url").neq("job_id", job.id).limit(5000);
+      const known = new Set([...pages.map((p) => pageKey(p.page_url)), ...(older ?? []).map((d: { page_url: string }) => pageKey(d.page_url))]);
       const seen = new Set<string>();
       const fresh = cands.filter((c) => {
         const k = pageKey(c.page_url);
@@ -216,9 +266,9 @@ Deno.serve(async (req) => {
         seen.add(k);
         return true;
       });
-      const { vi, usd } = await translateWhy(fresh);
+      const [{ vi, usd }, logos] = await Promise.all([translateWhy(fresh), mapLimit(fresh, 4, (c) => saveLogo(db, c.page_url))]);
       if (fresh.length) {
-        await db.from("page_candidates").upsert(fresh.map((c, i) => ({ job_id: job.id, ...c, category_vi: categoryVi(c.category), why_vi: vi[i], status: "new" })));
+        await db.from("page_candidates").upsert(fresh.map((c, i) => ({ job_id: job.id, ...c, category_vi: categoryVi(c.category), why_vi: vi[i], logo_url: logos[i], status: "new" })));
       }
       await db.from("page_search_jobs").update({
         status: "done", done_at: new Date().toISOString(), found: cands.length, new_found: fresh.length,
@@ -231,13 +281,27 @@ Deno.serve(async (req) => {
     await collectSearches();
     const pages = await allPages();
     const { data: jobs } = await db.from("page_search_jobs").select("id, prompt, max_pages, status, started_at, done_at, found, new_found, apify_usd, error").order("started_at", { ascending: false }).limit(5);
-    const ids = (jobs ?? []).map((j) => j.id);
-    const { data: candidates } = ids.length
-      ? await db.from("page_candidates").select("job_id, page_url, page_name, category, category_vi, followers, latest_post_at, why_it_fits, why_vi, rank").in("job_id", ids).eq("status", "new").order("rank")
-      : { data: [] };
+    // Thẻ đang chờ của mọi lần tìm, mới nhất trước. Mỗi page một thẻ; page đã có trong danh sách thì không hiện thẻ nữa
+    // (và đánh dấu luôn trong bảng, để lần sau khỏi lọc lại).
+    const { data: waiting } = await db.from("page_candidates").select("job_id, page_url, page_name, category, category_vi, followers, latest_post_at, why_it_fits, why_vi, logo_url, rank")
+      .eq("status", "new").order("job_id", { ascending: false }).order("rank").limit(100);
+    const inList = new Set(pages.map((p) => pageKey(p.page_url)));
+    const shown = new Set<string>();
+    const candidates: Record<string, unknown>[] = [];
+    const stale: { job_id: number; page_url: string; status: string }[] = [];
+    for (const c of waiting ?? []) {
+      const k = pageKey(c.page_url);
+      if (inList.has(k)) stale.push({ job_id: c.job_id, page_url: c.page_url, status: "added" });
+      else if (shown.has(k)) stale.push({ job_id: c.job_id, page_url: c.page_url, status: "duplicate" });
+      else {
+        shown.add(k);
+        candidates.push(c);
+      }
+    }
+    await Promise.all(stale.map((s) => db.from("page_candidates").update({ status: s.status }).eq("job_id", s.job_id).eq("page_url", s.page_url)));
     const { count } = await db.from("page_search_jobs").select("id", { count: "exact", head: true }).gte("started_at", new Date(Date.now() - 864e5).toISOString());
     return {
-      ok: true, message: message ?? null, pages, jobs: jobs ?? [], candidates: candidates ?? [],
+      ok: true, message: message ?? null, pages, jobs: jobs ?? [], candidates,
       limits: { maxActive: MAX_ACTIVE, searchesLeft: Math.max(0, SEARCHES_PER_DAY - (count ?? 0)), maxChoices: MAX_CHOICES },
       ready: { apify: Boolean(apifyToken), openai: Boolean(Deno.env.get("OPENAI_API_KEY")) },
     };
@@ -250,13 +314,23 @@ Deno.serve(async (req) => {
     if (same?.active) throw new Fail("exists", `${same.page_name || "Page này"} đã có trong danh sách.`, 409);
     if (pages.filter((p) => p.active).length >= MAX_ACTIVE) throw new Fail("full", `Đã đủ ${MAX_ACTIVE} page. Ngừng theo dõi bớt page trước khi thêm.`, 409);
     if (same) {
-      const { error } = await db.from("watch_pages").update({ active: true, removed_at: null }).eq("page_url", same.page_url);
+      const logo = same.logo_url ? null : await saveLogo(db, same.page_url);
+      const { error } = await db.from("watch_pages").update({ active: true, removed_at: null, ...(logo ? { logo_url: logo } : {}) }).eq("page_url", same.page_url);
       if (error) throw new Fail("db", error.message, 500);
       return `Đã theo dõi lại ${same.page_name || "page này"}.`;
     }
-    const { error } = await db.from("watch_pages").insert({ ...row, active: true, added_at: new Date().toISOString() });
+    const logo = (typeof row.logo_url === "string" && row.logo_url) || (await saveLogo(db, String(row.page_url)));
+    const { error } = await db.from("watch_pages").insert({ ...row, logo_url: logo || null, active: true, added_at: new Date().toISOString() });
     if (error) throw new Fail("db", error.message, 500);
     return `Đã thêm ${row.page_name || what}.`;
+  }
+
+  // Đổi trạng thái mọi thẻ đang chờ của cùng một page (một page có thể có thẻ ở nhiều lần tìm).
+  async function markCandidates(url: string, status: string) {
+    const k = pageKey(url);
+    const { data } = await db.from("page_candidates").select("job_id, page_url").eq("status", "new").limit(1000);
+    const hit = (data ?? []).filter((r: { page_url: string }) => pageKey(r.page_url) === k);
+    await Promise.all(hit.map((r: { job_id: number; page_url: string }) => db.from("page_candidates").update({ status }).eq("job_id", r.job_id).eq("page_url", r.page_url)));
   }
 
   try {
@@ -281,7 +355,7 @@ Deno.serve(async (req) => {
       if (!url) throw new Fail("bad_url", "Link này không phải link page Facebook. Ví dụ đúng: https://www.facebook.com/tenpage");
       const slug = decodeURIComponent(url.replace("https://www.facebook.com/", "").split(/[/?]/)[0] || "");
       const msg = await follow({ page_url: url, page_name: null, source: "manual" }, slug === "profile.php" ? "page" : slug);
-      await db.from("page_candidates").update({ status: "added" }).eq("page_url", url);
+      await markCandidates(url, "added");
       return reply(await state(`${msg} Tin của page này hiện sau 1 đến 2 lần quét.`));
     }
 
@@ -290,10 +364,12 @@ Deno.serve(async (req) => {
       if (!c) throw new Fail("not_found", "Không thấy page đề xuất này.", 404);
       if (action === "dismiss") {
         await db.from("page_candidates").update({ status: "dismissed" }).eq("job_id", c.job_id).eq("page_url", c.page_url);
+        await markCandidates(c.page_url, "dismissed");
         return reply(await state(`Đã bỏ qua ${c.page_name || "page"}.`));
       }
-      const msg = await follow({ page_url: c.page_url, page_name: c.page_name, category: c.category, category_vi: c.category_vi, followers: c.followers, why_it_fits: c.why_it_fits, why_vi: c.why_vi, source: "ai" }, c.page_name || "page");
+      const msg = await follow({ page_url: c.page_url, page_name: c.page_name, category: c.category, category_vi: c.category_vi, followers: c.followers, why_it_fits: c.why_it_fits, why_vi: c.why_vi, logo_url: c.logo_url, source: "ai" }, c.page_name || "page");
       await db.from("page_candidates").update({ status: "added" }).eq("job_id", c.job_id).eq("page_url", c.page_url);
+      await markCandidates(c.page_url, "added");
       return reply(await state(`${msg} Tin của page này hiện sau 1 đến 2 lần quét.`));
     }
 
@@ -308,10 +384,17 @@ Deno.serve(async (req) => {
       if (running?.length) throw new Fail("busy", "Đang có một lần tìm chưa xong. Đợi xong rồi tìm tiếp.", 409);
       const { count } = await db.from("page_search_jobs").select("id", { count: "exact", head: true }).gte("started_at", new Date(Date.now() - 864e5).toISOString());
       if ((count ?? 0) >= SEARCHES_PER_DAY) throw new Fail("limit", `Đã tìm ${SEARCHES_PER_DAY} lần trong 24 giờ. Mai tìm tiếp.`, 429);
-      // Gửi mọi page Radar đã biết (đang theo dõi, đã ngừng, đã bấm "Bỏ qua") để actor trả toàn page mới.
-      const { data: skipped } = await db.from("page_candidates").select("page_url").eq("status", "dismissed").limit(MAX_SKIP);
-      const known = [...(await allPages()).map((p) => p.page_url), ...(skipped ?? []).map((d: { page_url: string }) => d.page_url)];
-      const pagesToSkip = [...new Set(known)].slice(0, MAX_SKIP);
+      // Gửi mọi page Radar đã biết (đang theo dõi, đã ngừng, và mọi page AI từng đề xuất: đang chờ, đã thêm, đã bấm "Bỏ qua")
+      // để actor chỉ trả page mới. Page trong danh sách đứng trước, mỗi page một link.
+      const { data: proposed } = await db.from("page_candidates").select("page_url").order("job_id", { ascending: false }).limit(1000);
+      const keys = new Set<string>();
+      const pagesToSkip: string[] = [];
+      for (const u of [...(await allPages()).map((p) => p.page_url), ...(proposed ?? []).map((d: { page_url: string }) => d.page_url)]) {
+        const k = pageKey(u);
+        if (keys.has(k) || pagesToSkip.length >= MAX_SKIP) continue;
+        keys.add(k);
+        pagesToSkip.push(u);
+      }
       const input = { searchPrompt: prompt, searchMaxPages: max, ...(pagesToSkip.length ? { pagesToSkip } : {}) };
       const res = await fetch(`${APIFY}/acts/${FINDER_ACTOR}/runs?timeout=600`, { method: "POST", headers: { ...A, "Content-Type": "application/json" }, body: JSON.stringify(input) });
       const run = await res.json().catch(() => null);
