@@ -115,8 +115,8 @@ Chi phí (đo trên run thật ngày 25/12/2026, chi tiết ở mục 5):
 | 1 lần bấm "Tìm page" | $0.02 + $0.005 mỗi page trả về: tối đa $0.045, $0.07, $0.12 khi chọn 5, 10, 20 page. Ra 0 page thì $0 |
 | Supabase, Cloudflare | $0 ở gói Free |
 
-Gói Free của Apify ($5) hết sau khoảng 12 đến 20 ngày nếu quét mỗi giờ. Muốn dùng miễn phí cả tháng thì quét 2 giờ một lần
-(đổi lịch ở mục 9 bước 8). AI lọc bài hiện miễn phí vì đang beta; sau beta có thể có giá.
+Gói Free của Apify ($5) hết sau khoảng 12 đến 20 ngày nếu quét mỗi giờ. Quét 2 giờ một lần tốn khoảng $3.60 đến $6.30 mỗi tháng, vẫn có thể vượt $5.
+Muốn nằm trong $5 thì quét 3 giờ một lần: 240 lần, khoảng $2.40 đến $4.20 (đổi lịch ở mục 9 bước 8). AI lọc bài hiện miễn phí vì đang beta; sau beta có thể có giá.
 
 ## 4. Cấu trúc repo
 
@@ -413,7 +413,7 @@ Body:
 | Ô | Giá trị | Lấy từ đâu |
 |---|---|---|
 | `searchPrompt` | chữ người dùng gõ, đã bỏ khoảng trắng 2 đầu | ô mô tả trên web, 5 đến 300 ký tự |
-| `searchMaxPages` | 5, 10 hoặc 20 | nút chọn trên web (`MAX_CHOICES`). Actor nhận 1 đến 50, mặc định 10 |
+| `searchMaxPages` | 5, 10 hoặc 20 | nút chọn trên web (`MAX_CHOICES`). mặc định 10 (input schema của actor không ghi min, max) |
 | `pagesToSkip` | tối đa 200 link (`MAX_SKIP`), mỗi page 1 link | trước: mọi dòng `watch_pages` (cả đã ngừng), theo `added_at`; sau: `page_candidates` mới nhất trước (tối đa 1000 dòng, mọi trạng thái: chờ, đã thêm, đã bỏ qua). Bỏ trùng theo khóa page (id số, hoặc tên trong link viết thường). Danh sách rỗng thì không gửi ô này |
 
 Không gửi `onlyNewPages` (mặc định false). Radar tự nhớ bằng `pagesToSkip`, nên kết quả không phụ thuộc tài khoản hay cách viết câu.
@@ -428,7 +428,7 @@ GET https://api.apify.com/v2/datasets/<defaultDatasetId>/items?clean=1&limit=100
 Authorization: Bearer <APIFY_TOKEN>
 ```
 
-Chạy trong `collectSearches()` ở mỗi lệnh `list` và trước mỗi lệnh `search`, cho mọi job `status = started`. Không đọc key-value store. Actor có ghi 2 record `FOUND_PAGES` (bảng) và `PAGE_LINKS` (chỉ link) theo README của actor, nhưng Radar không dùng.
+Chạy trong `collectSearches()` ở mọi lệnh (qua `state()`, mọi lệnh thành công đều trả `state()`) và thêm một lần trước khi bật lần tìm mới, cho mọi job `status = started`. Không đọc key-value store. Actor có ghi 2 record `FOUND_PAGES` (bảng) và `PAGE_LINKS` (chỉ link) theo README của actor, nhưng Radar không dùng.
 
 Dòng dataset (1 dòng 1 page, tốt nhất trước):
 
@@ -477,7 +477,7 @@ Cập nhật `page_search_jobs`: `status done`, `done_at`, `found` (số dòng h
 - Lần tìm thật 25/12 23:07 VN (tài khoản không phải chủ actor): ra 1 page, tốn $0.025.
 - Trần trong code: 5 lần mỗi 24 giờ → tối đa $0.60 mỗi ngày. Comment trong code ghi "dưới 0,1 USD mỗi lần tìm, tối đa khoảng 0,5 USD mỗi ngày"; với 20 page con số đúng là $0.12 và $0.60.
 - Dịch lý do bằng OpenAI: không rõ số thật, theo giá trong code là dưới $0.001 mỗi lần.
-- Page Search actor không trả page nằm trong `pagesToSkip`, nên không tính tiền chúng. Page mà actor đã trả nhưng admin lọc bỏ (trùng thẻ cũ ngoài 1000 dòng gửi đi) vẫn bị tính $0.005.
+- Page Search actor không trả page nằm trong `pagesToSkip`, nên không tính tiền chúng. Page mà actor đã trả nhưng admin lọc bỏ (page đã biết nhưng nằm ngoài 200 link `pagesToSkip` gửi đi, `MAX_SKIP`) vẫn bị tính $0.005.
 
 ### 5.4 Người dựng lại cần gì
 
@@ -550,7 +550,7 @@ Web (Cloudflare) đọc news_items, prices, watch_pages, rpc news_stats, rpc pag
 bằng key công khai. Phần Cài đặt của web gọi Edge Function admin.
 ```
 
-Ví dụ một vòng: 18:00 sync-news bật run R1 với 19 page. R1 chạy khoảng 1 phút, AI đọc 106 bài, giữ 3. 19:00 sync-news thấy R1 SUCCEEDED, ghi 106 dòng seen_posts, 106 dòng news_items (3 dòng keep = true), lưu 3 ảnh, rồi bật R2. Web hiện 3 tin mới ngay sau 19:00. Vì vậy tin hiện chậm 1 đến 2 lần quét.
+Ví dụ một vòng: 18:00 sync-news bật run R1 với 19 page. R1 chạy khoảng 1 phút, AI đọc 106 bài, giữ 3. 19:00 sync-news thấy R1 SUCCEEDED, ghi các bài chưa có trong seen_posts vào seen_posts và news_items (run thật 25/12: 57 trên 106 bài, 2 bài keep = true), lưu ảnh bài giữ, rồi bật R2. Web hiện 3 tin mới ngay sau 19:00. Vì vậy tin hiện chậm 1 đến 2 lần quét.
 
 ---
 
@@ -586,7 +586,7 @@ Chạy từng file trong SQL Editor, đúng thứ tự:
 | 6 | `page_info_fill_2026-12-24.sql` | không | thông tin 15 page gốc đọc từ máy Mac ngày 24/12/2026 lúc Facebook chặn máy chủ Supabase. Chỉ có ích khi dùng đúng các page đó. |
 | 7 | `cron.sql` | có | lịch `sync-news-hourly`. Sửa URL project ở dòng 10 trước khi chạy. |
 
-Chạy lại: schema.sql, admin.sql, page_info.sql an toàn khi chạy lại (`if not exists`, `drop policy if exists`, `create or replace`, page_info.sql tự `unschedule` trước khi `schedule`). cron.sql không tự `unschedule`; muốn đặt lại thì chạy `select cron.unschedule('sync-news-hourly');` trước.
+Chạy lại: admin.sql và page_info.sql an toàn khi chạy lại (`if not exists`, `drop policy if exists`, `create or replace`, page_info.sql tự `unschedule` trước khi `schedule`). Chạy lại schema.sql thì phải chạy lại admin.sql ngay sau đó: schema.sql đặt lại policy tin về `using (keep)` và `news_stats` bản cũ, nên tin của page đã ngừng hiện lại. cron.sql không tự `unschedule`; muốn đặt lại thì chạy `select cron.unschedule('sync-news-hourly');` trước.
 
 Nếu bỏ seed.sql thì watch_pages rỗng, sync-news không bật run nào cho tới khi thêm page qua phần Cài đặt (lệnh `add`) hoặc `insert` tay.
 
@@ -637,7 +637,7 @@ Không có index phụ.
 
 #### 6.3.3 `news_items`: bài AI đã đọc, `keep = true` là tin hiện trên web
 
-`schema.sql:29-46`. Comment trong schema nói "bài có từ khóa", nhưng code hiện tại ghi mọi bài mới mà actor đọc, giữ hay bỏ.
+`schema.sql:29-46`. Bảng chứa mọi bài mới mà actor đọc, giữ hay bỏ.
 
 | Cột | Kiểu | Mặc định | Ý nghĩa |
 |---|---|---|---|
@@ -691,7 +691,7 @@ Index: `news_items_keep_posted` trên `(keep, posted_at desc)`.
 
 #### 6.3.6 `page_search_jobs`: mỗi lần bấm "Tìm page"
 
-`admin.sql:52-65`. Comment ở `admin.sql:51` nói "Page actor TEST", đã cũ: code gọi actor Facebook Page Search Scraper.
+`admin.sql:52-65`. Mỗi lần bấm "Tìm page" là một lần chạy actor Facebook Page Search Scraper.
 
 | Cột | Kiểu | Mặc định | Ý nghĩa |
 |---|---|---|---|
@@ -724,7 +724,7 @@ Index: `news_items_keep_posted` trên `(keep, posted_at desc)`.
 | `why_it_fits` | text | | tối đa 300 ký tự |
 | `why_vi` | text | | tối đa 160 ký tự, `null` nếu không dịch |
 | `rank` | integer | | thứ hạng actor trả, không có thì số thứ tự từ 1 |
-| `status` | text | not null, default `'new'` | `new`, `added`, `dismissed`, `duplicate` (comment SQL chỉ ghi 3 giá trị đầu, code còn ghi `duplicate`) |
+| `status` | text | not null, default `'new'` | `new`, `added`, `dismissed`, `duplicate` |
 | `logo_url` | text | | logo lưu ngay khi tạo thẻ |
 
 Primary key: `(job_id, page_url)`.
@@ -1126,7 +1126,7 @@ Mọi lệnh thành công trả đúng hình dạng trạng thái ở trên, v�
 | `list` | `{"action":"list"}` | chỉ trả trạng thái | `null` |
 | `remove` | `{"action":"remove","page_url":"<page_url đúng như trong list>"}` | `update watch_pages set active = false, removed_at = now where page_url = <đúng chuỗi>` | "Đã ngừng theo dõi <tên hoặc 'page'>." |
 | `restore` | `{"action":"restore","page_url":"<page_url đúng như trong list>"}` | tìm đúng chuỗi `page_url`, rồi `follow({page_url})` | "Đã theo dõi lại <tên>." |
-| `add` | `{"action":"add","url":"https://www.facebook.com/tenpage"}` | chuẩn hóa link, `follow({page_url, page_name: null, source: 'manual'}, <slug>)`, rồi `markCandidates(url, 'added')`. Page cùng khóa đã ngừng thì được theo dõi lại thay vì thêm dòng mới | "Đã thêm <slug>. Tin của page này hiện sau 1 đến 2 lần quét." (slug là `profile.php` thì chữ "page") |
+| `add` | `{"action":"add","url":"https://www.facebook.com/tenpage"}` | chuẩn hóa link, `follow({page_url, page_name: null, source: 'manual'}, <slug>)`, rồi `markCandidates(url, 'added')`. Page cùng khóa đã ngừng thì được theo dõi lại thay vì thêm dòng mới | "Đã thêm <đoạn đầu của link>. Tin của page này hiện sau 1 đến 2 lần quét." (link `profile.php?id=` ra chữ "page", link `/people/...` ra "people", `/pages/...` ra "pages"). Page cùng khóa đã ngừng: "Đã theo dõi lại <tên>. Tin của page này hiện sau 1 đến 2 lần quét." |
 | `accept` | `{"action":"accept","job_id":4,"page_url":"<page_url của thẻ>"}` | đọc đúng thẻ `(job_id, page_url)`, `follow` với `page_url, page_name, category, category_vi, followers, why_it_fits, why_vi, logo_url, source: 'ai'`, đổi thẻ thành `added`, `markCandidates(..., 'added')` | "Đã thêm <tên>. Tin của page này hiện sau 1 đến 2 lần quét." |
 | `dismiss` | `{"action":"dismiss","job_id":4,"page_url":"<page_url của thẻ>"}` | đổi thẻ thành `dismissed`, `markCandidates(..., 'dismissed')` | "Đã bỏ qua <tên hoặc 'page'>." |
 | `search` | `{"action":"search","prompt":"Page tin tức crypto tiếng Việt","max":10}` | các bước ở dưới | "Đang tìm page. Thường mất 2 đến 3 phút." |
@@ -1187,7 +1187,7 @@ Các bước:
    2. Chưa bị chặn: `GET https://www.facebook.com/<slug>` (slug toàn số thì `https://www.facebook.com/profile.php?id=<slug>`), header `User-Agent: <UA>`, `Accept-Language: vi-VN,vi;q=0.9,en;q=0.5`, theo redirect, timeout 20 giây. Đọc `og:title`, `og:description` trong HTML.
    3. Http không ok hoặc không có `og:title` → `info_error = 'Facebook không trả thông tin page (http <status>)'`, `info_at = now - 23 giờ`, `blocked = true`.
    4. Có: `og:title` tách theo ` | ` thành `[tên, thành phố]`. Đọc `og:description` (luật ở dưới). `fb_id` lấy từ `al:android:url` dạng `fb://profile/<số>` hoặc `fb://page/<số>`, không có thì `media_id=<số>` trong `og:image`, không có thì giữ `fb_id` cũ. Ghi `city`, `intro`, `fb_id`; `followers`, `talking_about` chỉ ghi khi đọc được; `page_name` chỉ ghi khi đang trống.
-   5. Logo (luôn làm, cả khi bị chặn): `GET https://graph.facebook.com/<slug>/picture?width=320&height=320`, theo redirect, timeout 15 giây. Http ok và content-type `image/jpeg|png|webp|gif` → upload `logo/<slug viết thường>.<png|jpg>` (`upsert`, `cacheControl: "86400"`), `logo_url = <link public>?v=<mốc ms của now>`. Bước này không kiểm hình người mặc định và không giới hạn cỡ ảnh (khác saveLogo của admin).
+   5. Logo (làm cả khi trang page báo bị chặn; nhưng nếu lần đọc trang page ném lỗi như timeout hay lỗi mạng thì nhảy sang `catch`, bỏ logo, và `info_at = now` nên 24 giờ sau mới thử lại): `GET https://graph.facebook.com/<slug>/picture?width=320&height=320`, theo redirect, timeout 15 giây. Http ok và content-type `image/jpeg|png|webp|gif` → upload `logo/<slug viết thường>.<png|jpg>` (`upsert`, `cacheControl: "86400"`), `logo_url = <link public>?v=<mốc ms của now>`. Bước này không kiểm hình người mặc định và không giới hạn cỡ ảnh (khác saveLogo của admin).
    6. Lỗi bất kỳ trong page → `info_error = <chữ lỗi>`.
    7. `update watch_pages set <update> where page_url = ...`.
 5. Trả 200 `{"pages": 5, "read": 5, "blocked": false, "done": [{ "page_url", "name", "city", "followers", "id", "intro" (60 ký tự đầu), "logo": "ok" | "upload lỗi: ..." | "không lấy được ảnh (http N)", "saved": "ok" | "<lỗi>", "error"? }]}`.
@@ -1344,7 +1344,7 @@ Không rõ trong code:
 Rủi ro nên biết khi dựng lại:
 - sync-news coi run là hỏng khi đọc trạng thái Apify lỗi một lần (status rỗng), nên bài của run đó mất (mốc `onlyNewPosts` của actor đã tiến). admin thì chờ lần sau.
 - `onlyNewPosts` lưu mốc theo (tài khoản Apify, page). Chạy thử cùng page bằng cùng token ở chỗ khác thì Radar mất bài của lần đó.
-- Thiếu `APIFY_TOKEN` thì sync-news trả 500 mỗi giờ, web không báo gì.
+- Thiếu `APIFY_TOKEN` thì sync-news trả 500 mỗi giờ. Trang chính không báo gì; chỉ khung Cài đặt báo "Supabase chưa có APIFY_TOKEN...".
 - admin không có mã: ai biết URL hàm đều thêm, ngừng, tìm được (CORS chỉ chặn trình duyệt, không chặn curl). Lớp chặn chi phí là trần 40 page và 5 lần tìm mỗi 24 giờ. Muốn khóa: gọi `check_admin_code` trong admin.
 - Link sai mà vẫn qua bước kiểm thì page nằm ở trạng thái "chờ lần quét đầu" mãi.
 - `remove` và `restore` so đúng chuỗi `page_url`, nên web phải gửi đúng `page_url` lấy từ `list`.
@@ -1357,7 +1357,7 @@ Bản nháp. Nguồn duy nhất: `radar/index.html` (944 dòng). Số dòng `Lxx
 ### 7.0 Tóm tắt kỹ thuật
 
 - Một file `index.html`, không build, không framework. CSS nằm trong một thẻ `<style>`, JS nằm trong một IIFE `(() => { ... })()` ở cuối `<body>`.
-- Thứ duy nhất tải từ ngoài: font Google `Be Vietnam Pro`. Ảnh bài và logo page là link ảnh lưu trong Supabase.
+- Thứ duy nhất tải từ ngoài: font Google `Be Vietnam Pro`. Logo page và ảnh đầu của bài thường là link trong Supabase Storage (ảnh đầu chỉ khi tải lên được). Ảnh thứ 2 trở đi trong `images` là link Facebook gốc, có thể hết hạn sau vài ngày.
 - Dữ liệu đọc từ Supabase REST (PostgREST) bằng publishable key. Thao tác sửa danh sách page đi qua một Edge Function tên `admin`.
 - Chỉ có giao diện sáng. Không có dark mode, không có `prefers-color-scheme`.
 - `<html lang="vi">`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`.
@@ -1942,7 +1942,7 @@ Mọi số dùng `Intl.NumberFormat('vi-VN', {minimumFractionDigits:a, maximumFr
 |---|---|---|
 | `fmtPrice(x)` | null hoặc không hữu hạn: `?`. `>= 1000`: 0 số lẻ. `>= 1`: 2 đến 3 số lẻ. `< 1`: 4 đến 6 số lẻ | `95432.1` -> `95.432`; `2.3456` -> `2,346`; `0.01234` -> `0,01234` |
 | `fmtBig(x)` | không hữu hạn: `?`. `>= 1e9`: `x/1e9` 1 đến 2 số lẻ + ` tỷ`. `>= 1e6`: `x/1e6` 0 số lẻ + ` triệu`. Còn lại 0 số lẻ | `1234567890` -> `1,23 tỷ` |
-| `pct(r)` | xem mục 7.3.5, 2 số lẻ | `-0.5` -> `−0,50%` |
+| `pct(r)` | nhân 100, 2 số lẻ (mục 7.3.5). Trang gọi `pct(change_pct / 100)` | `change_pct = -0.5` → `pct(-0.005)` → `−0,50%` |
 | `short(n)` | rỗng hoặc 0: `0`. `>= 1e6`: 0 đến 1 số lẻ + ` triệu`. `>= 1e3`: 0 số lẻ + ` nghìn`. Còn lại 0 số lẻ | `123456` -> `123 nghìn` |
 | `fol(n)` | có số thì `{n} người theo dõi`, không thì rỗng | |
 | `perDay(p)` | `posts_per_day` null thì rỗng, có thì 0 đến 1 số lẻ | `2.46` -> `2,5` |
@@ -2005,7 +2005,7 @@ Mọi action đều phải trả cùng một dạng (trang gọi `show(d)` với
 {
   "pages": [
     { "page_url": "...", "page_name": "... hoặc null", "active": true,
-      "source": "manual | (giá trị khác, không rõ trong code)",
+      "source": "manual | ai",
       "category": "...", "category_vi": "...", "followers": 12345, "logo_url": "..." }
   ],
   "limits": { "maxActive": 40, "searchesLeft": 5 },
@@ -2099,13 +2099,13 @@ Chữ rỗng của danh sách hiện bằng CSS: `.sublist:empty::after { conten
 - Có job `started`:
   - `tickT`: mỗi 1000ms vẽ lại chữ tiến độ (đồng hồ chạy).
   - `pollT`: sau 10000ms gọi `admin('list')` rồi `show()`. Lỗi thì đợi 15000ms rồi gọi `loadAdmin()`.
-- Vòng này lặp tới khi không còn job `started`.
+- Vòng này lặp tới khi không còn job `started`, hoặc tới khi 2 lần gọi liền nhau lỗi (lần lỗi đầu chờ 15 giây rồi gọi `loadAdmin()`; lỗi tiếp thì không hẹn lần hỏi sau).
 - Đóng khung không dừng poll (code không dừng). Khi job xong, poll không tự gọi `reloadPublic()`.
 
 #### 7.5.7 Tránh trùng
 
 - Page AI đưa lại: server lọc. Hint nói page đang theo dõi, đã ngừng hoặc đã "Bỏ qua" không bị đưa lại. Trang không tự lọc ứng viên.
-- Thêm link trùng: server xử lý (không rõ trong code).
+- Thêm link trùng: page đang theo dõi thì 409 `exists` "<tên> đã có trong danh sách."; page cùng khóa đã ngừng thì được theo dõi lại ("Đã theo dõi lại <tên>.").
 - Trong trang: so page bằng `keyOf()` (mục 7.4.6), nên link khác hoa thường hoặc có `?ref=` vẫn tính là một page. Ảnh trên card bỏ link trùng. Tin mới so theo `post_id`.
 
 #### 7.5.8 Logo trong cài đặt
@@ -2155,7 +2155,7 @@ Trợ năng:
 - Skip link tới `#feed`.
 - Vòng focus chung: `:focus-visible { outline: 3px solid var(--mexc); outline-offset: 2px; border-radius: 10px }`. Ô tìm và ô nhập tắt outline và dùng viền xanh + bóng `0 0 0 3px var(--tint)`.
 - Class `.sr` (ẩn mắt, còn cho máy đọc): `position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap`. Dùng cho nhãn ô tìm, 2 select, ô thêm link, ô mô tả AI, select số page.
-- Nút chỉ có icon trên phone vẫn có `aria-label`. Mọi SVG trang trí có `aria-hidden="true"`.
+- Nút chỉ có icon trên phone vẫn có `aria-label`. SVG trang trí có `aria-hidden="true"`, trừ 2 icon nút `<` `>` của dải ảnh (L550-551). Bản dựng lại nên thêm `aria-hidden` cho 2 icon đó.
 - `aria-haspopup="dialog"` trên 2 nút mở drawer.
 - Drawer: `role="dialog"`, `aria-modal="true"`, `aria-labelledby`; đóng thì `aria-hidden="true"` + `inert`. Mở thì focus nút `Đóng`; đóng thì trả focus. `Escape` đóng. Không có focus trap.
 - Vùng báo: `.sum` `aria-live="polite"`; banner `role="status"`; toast `role="status" aria-live="polite"`; `#addMsg`, `#aiMsg`, `#aiProg` `role="status"`.
@@ -2207,7 +2207,7 @@ CSS có mà HTML không dùng: `.linkbtn`, `.prow a.btn`.
 | L507 | "AI đọc ... bài" | chữ của bạn |
 | L576-577 | "Chưa có tin BTC", "AI quét lại mỗi giờ" | chủ đề, lịch |
 | L626 | bảng `CITY` (thành phố Việt Nam) | thành phố của bạn |
-| L652, L658, L842 | "tin BTC 7 ngày", "tin BTC trong 7 ngày" | chủ đề |
+| L658, L842 | "tin BTC 7 ngày", "tin BTC trong 7 ngày" | chủ đề |
 | L796 | ghi chú giới hạn 40 page, 5 lần tìm/24 giờ | giới hạn server của bạn |
 | L830 | `Chủ đề: <b>Bitcoin (BTC)</b>` | chủ đề |
 | L833, L858 | chữ nhắc `APIFY_TOKEN` | tên secret của bạn |
@@ -2275,11 +2275,11 @@ phải ghi vào `ORIGINS` của hàm admin trước khi deploy. Kiểm tra: tên
 
 **Bước 3. Tạo project Supabase** (người dùng làm trên supabase.com, gói Free, chọn vùng gần người xem). Ghi lại `<PROJECT_REF>`
 (trong địa chỉ `https://supabase.com/dashboard/project/<PROJECT_REF>`) và `<SUPABASE_PUBLISHABLE_KEY>` (Project Settings > API Keys).
-Kiểm tra: mở `<SUPABASE_URL>/rest/v1/` với header `apikey` trả 200 hoặc 404, không phải lỗi tên miền.
+Kiểm tra: `curl -s -o /dev/null -w '%{http_code}' <SUPABASE_URL>/rest/v1/` in ra `401` (tên miền đúng, chưa có quyền). Lỗi tên miền nghĩa là ref sai.
 
 **Bước 4. Sửa giá trị gắn với bản gốc** theo mục 8.1 (và 8.2 nếu đổi chủ đề). Kiểm tra:
 ```bash
-grep -rn "xhirsfejbfnailgaugxi\|topic-watch-crypto" radar supabase-news --include=*.html --include=*.ts --include=*.sql
+grep -rn "xhirsfejbfnailgaugxi\|topic-watch-crypto\|sb_publishable_1BYYPIo0" radar supabase-news --include='*.html' --include='*.ts' --include='*.sql'
 ```
 không còn dòng nào, trừ `seed.sql` và `page_info_fill_2026-12-24.sql` nếu không dùng 2 file đó.
 
@@ -2287,13 +2287,15 @@ không còn dòng nào, trừ `seed.sql` và `page_info_fill_2026-12-24.sql` n�
 1. SQL Editor của Supabase > New query > dán `schema.sql` > Run. (Bỏ `seed.sql` nếu đổi chủ đề.) Rồi `admin.sql`.
 2. Deploy 3 hàm, tắt Verify JWT (web và pg_cron gọi hàm không kèm JWT):
 ```bash
+npx supabase init --yes                  # tạo supabase/config.toml
 mkdir -p supabase/functions && cp -R supabase-news/functions/* supabase/functions/
 npx supabase login                       # người dùng đăng nhập trên trình duyệt
 npx supabase link --project-ref <PROJECT_REF>
-npx supabase functions deploy sync-news --no-verify-jwt
-npx supabase functions deploy admin --no-verify-jwt
-npx supabase functions deploy page-info --no-verify-jwt
+npx supabase functions deploy sync-news --no-verify-jwt --use-api --yes
+npx supabase functions deploy admin --no-verify-jwt --use-api --yes
+npx supabase functions deploy page-info --no-verify-jwt --use-api --yes
 ```
+   Đã kiểm với Supabase CLI 3.8.0: `--use-api` đóng gói hàm trên máy chủ Supabase nên không cần Docker; `--yes` để lệnh không dừng chờ hỏi.
    Không dùng CLI thì làm trong Dashboard: Edge Functions > Deploy a new function > Via Editor, đặt đúng tên, dán `index.ts`,
    rồi tắt "Verify JWT" trong phần cài đặt của hàm.
 3. Người dùng tự dán secret: Dashboard > Edge Functions > Secrets > Add new secret, tên `APIFY_TOKEN`.
@@ -2316,13 +2318,13 @@ Mở http://localhost:8000. Kiểm tra: trang hiện, không có lỗi đỏ tro
 **Bước 7. Thêm page.** Trong Cài đặt, dán link page Facebook công khai đúng chủ đề, bấm "Thêm". Nên có 10 đến 20 page.
 Hoặc bấm "Tìm page" (tốn tiền thật, mục 3). Kiểm tra: `select page_url, active from watch_pages;` có các page vừa thêm.
 
-**Bước 8. Chạy lần quét đầu, không chờ đầu giờ.** Chạy câu gọi thử ở `cron.sql` dòng 21-24 (bỏ dấu `--`).
+**Bước 8. Chạy lần quét đầu, không chờ đầu giờ.** Chạy câu gọi thử ở `cron.sql` dòng 22-24 (bỏ dấu `--` ở 3 dòng đó; dòng 21 là chữ chú thích, giữ nguyên).
 Chờ khoảng 2 phút, chạy lại câu đó một lần nữa để cất kết quả. Kiểm tra:
 ```sql
 select id, status, started_at, saved_at, posts_read, kept, apify_usd, error from sync_runs order by id desc limit 5;
 ```
 có 1 dòng `saved` và 1 dòng `started`. Run đầu chỉ lấy bài 2 ngày gần nhất; có thể giữ 0 bài nếu các page ít tin.
-Muốn quét 2 giờ một lần: `select cron.unschedule('sync-news-hourly');` rồi chạy lại `cron.sql` với lịch `'0 */2 * * *'`.
+Muốn quét 3 giờ một lần: `select cron.unschedule('sync-news-hourly');` rồi chạy lại `cron.sql` với lịch `'0 */3 * * *'`.
 
 **Bước 9. Đưa web lên Cloudflare Pages**
 ```bash
@@ -2349,12 +2351,14 @@ Mỗi dòng là một phép thử có kết quả rõ. Tất cả phải qua.
 | 6 | 2 lần gọi sync-news cách nhau 2 phút (mục 9 bước 8) | `sync_runs` có dòng `saved`, `apify_usd` khoảng $0.01 đến $0.02 |
 | 7 | Cài đặt > thêm 1 link page, rồi "Ngừng theo dõi", rồi "Theo dõi lại" | page hiện, chuyển sang danh sách đã ngừng, rồi quay lại; tin cũ của page bị ẩn khi ngừng và hiện lại khi theo dõi lại |
 | 8 | thêm lại đúng page đó với link viết khác (`m.facebook.com/<tên>?ref=...`) | 409 `exists`, web báo "... đã có trong danh sách.", không tạo dòng thứ 2 |
-| 9 | thêm link không phải page (`facebook.com/groups/...`, `facebook.com/watch`) | bị từ chối, hiện câu báo lỗi |
+| 9 | thêm link đầy đủ nhưng không phải page (`https://www.facebook.com/groups/abc`, `https://www.facebook.com/watch`) | hiện "Link này không phải link page Facebook. Ví dụ đúng: https://www.facebook.com/tenpage". (Link thiếu `https://` bị trình duyệt chặn trước, vì ô nhập là `type="url"`.) |
 | 10 | "Tìm page" với 5 page | sau 2 đến 3 phút có thẻ đề xuất, có logo, không có page đã theo dõi, `page_search_jobs` có dòng `done` |
-| 11 | bấm "Tìm page" lần thứ 6 trong 24 giờ | 429 `limit` "Đã tìm 5 lần trong 24 giờ. Mai tìm tiếp." |
+| 11 | sau 5 lần "Tìm page" trong 24 giờ | trên web: nút bị khóa, hiện "Đã dùng hết lượt tìm trong 24 giờ. Mai tìm tiếp."; gọi thẳng bằng curl `{"action":"search",...}`: 429 `limit` "Đã tìm 5 lần trong 24 giờ. Mai tìm tiếp." |
 | 12 | 1 giờ sau lần quét có bài giữ | web hiện card: ảnh (từ Storage, không phải link Facebook), tên page, giờ đăng theo giờ của bạn, nhãn loại tin |
 | 13 | mở web trên điện thoại (rộng 375px) | không cuộn ngang, card 1 cột, các nút bấm được |
 | 14 | phút 30 sau khi thêm page | `watch_pages` của page đó có `logo_url` và `followers` (nếu Facebook không chặn máy chủ Supabase) |
+
+Ghi chú cho #3 và #4: project Supabase mới có thể đang bật "tự cấp quyền cho bảng mới". Khi đó #4 trả `200 []` thay vì lỗi quyền, và #3 trả `204` mà không đổi dòng nào. Vẫn an toàn, vì RLS không có policy ghi nào. Đọc lại bảng bằng SQL Editor để chắc không có dòng nào bị đổi.
 
 ## 11. Ranh giới cho agent
 
