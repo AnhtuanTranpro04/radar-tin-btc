@@ -48,7 +48,7 @@ $$;
 revoke execute on function public.news_stats() from public;
 grant execute on function public.news_stats() to anon, authenticated, service_role;
 
--- Mỗi lần bấm "Tìm page" là một lần chạy Page actor TEST: started -> done (hoặc failed).
+-- Mỗi lần bấm "Tìm page" là một lần chạy actor Facebook Page Search Scraper: started -> done (hoặc failed).
 create table if not exists public.page_search_jobs (
   id           bigint generated always as identity primary key,
   prompt       text not null,
@@ -64,7 +64,7 @@ create table if not exists public.page_search_jobs (
   error        text
 );
 
--- Page AI tìm được, chờ người quản lý bấm "Thêm" hoặc "Bỏ qua". status: new | added | dismissed.
+-- Page AI tìm được, chờ người quản lý bấm "Thêm" hoặc "Bỏ qua". status: new | added | dismissed | duplicate.
 create table if not exists public.page_candidates (
   job_id         bigint not null references public.page_search_jobs(id) on delete cascade,
   page_url       text not null,

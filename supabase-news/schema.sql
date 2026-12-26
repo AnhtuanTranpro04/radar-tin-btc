@@ -25,7 +25,7 @@ create table if not exists public.seen_posts (
   seen_at     timestamptz not null default now()
 );
 
--- Bài có từ khóa mà AI đã đọc. keep = true là tin hiện trên web.
+-- Mọi bài mới AI đã đọc. keep = true là tin hiện trên web.
 create table if not exists public.news_items (
   post_id       text primary key,
   coin          text not null default 'BTC',

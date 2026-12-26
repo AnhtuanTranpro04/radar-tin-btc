@@ -35,8 +35,8 @@ watch_pages đổi ngay. Lần quét đầu giờ kế tiếp dùng danh sách m
 
 - Ngừng theo dõi không xóa page: radar thôi đọc page đó, tin cũ của page bị ẩn (RLS gọi `page_removed`). Theo dõi lại thì tin hiện lại.
 - Page thêm bằng link: tên tạm là chữ trong link, sync-news điền tên thật sau lần quét đầu. Tin hiện sau 1 đến 2 lần quét.
-- AI tìm page: chạy Page actor production bản build "aifilter" với `searchPrompt`, dưới 0,05 USD Apify mỗi lần, 2 đến 5 phút. Kết quả đọc từ `FOUND_PAGES_JSON` của run. Page đã bấm "Bỏ qua" gửi kèm trong `pagesToSkip`, nên tìm lại cùng mô tả thì actor thay chúng bằng page khác. Lý do chọn page dịch sang tiếng Việt bằng 1 lần gọi gpt-6-luna nếu có `OPENAI_API_KEY`, không có thì hiện tiếng Anh.
-- Trần: 40 page đang theo dõi, 5 lần tìm trong 24 giờ (tối đa dưới 0,25 USD Apify mỗi ngày), mỗi lần 5, 10 hoặc 20 page. Page đã có hoặc đã bấm "Bỏ qua" không hiện lại.
+- AI tìm page: chạy actor Facebook Page Search Scraper (hằng `FINDER_ACTOR` trong hàm admin) với `searchPrompt`, `searchMaxPages` và `pagesToSkip`, thường 1,5 đến 3 phút. Kết quả đọc từ dataset mặc định của run. Tiền: $0.02 mỗi lần ra ít nhất 1 page, cộng $0.005 mỗi page. `pagesToSkip` gồm mọi page Radar đã biết (đang theo dõi, đã ngừng, đã đề xuất, đã bấm "Bỏ qua"), nên tìm lại cùng mô tả thì actor trả page khác. Lý do chọn page dịch sang tiếng Việt bằng 1 lần gọi gpt-6-luna nếu có `OPENAI_API_KEY`, không có thì hiện tiếng Anh.
+- Trần: 40 page đang theo dõi, 5 lần tìm trong 24 giờ (tối đa $0.60 Apify mỗi ngày), mỗi lần 5, 10 hoặc 20 page. Page đã có hoặc đã bấm "Bỏ qua" không hiện lại.
 - Không có mã quản trị nên ai có link cũng sửa được danh sách. Sửa nhầm thì bấm "Theo dõi lại", vì ngừng theo dõi không xóa page.
 - Muốn khóa lại sau này: hàm `check_admin_code` và dòng `admin_code` trong Vault vẫn còn (admin.sql), chỉ cần gọi lại trong hàm admin.
 

@@ -2,6 +2,8 @@
 
 Web đang chạy: https://topic-watch-crypto.pages.dev
 
+Muốn dựng Radar của riêng bạn (tài khoản Apify, Supabase, Cloudflare của bạn, chủ đề của bạn): đọc [SPEC_RADAR.md](SPEC_RADAR.md), hoặc đưa file đó cho agent lập trình của bạn. File này đủ để dựng lại từ đầu.
+
 | Thư mục | Là gì | Sửa UI có cần đụng không |
 |---|---|---|
 | `radar/index.html` | Toàn bộ giao diện: 1 file HTML, không cần build | Có, chỉ file này |
